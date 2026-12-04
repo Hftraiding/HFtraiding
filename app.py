@@ -1,23 +1,23 @@
 
-
 import streamlit as st
 import pandas as pd
 import requests
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from alpaca.data.historical import StockHistoricalDataClient, OptionHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest, OptionChainRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+from alpaca.data.enums import DataFeed
 
-st.set_page_config(page_title="Cardona & JS Móvil", page_icon="📈", layout="centered")
+st.set_page_config(page_title="Cardona & JS Movil", page_icon="📈", layout="centered")
 st.markdown("<style>.stButton>button { width: 100%; height: 3.2em; font-size: 18px; font-weight: bold; border-radius: 10px; }</style>", unsafe_allow_html=True)
 
 st.title("📱 Analista Cardona & JS")
 st.caption("Sistema Unificado | Presupuesto: $30–$150 USD")
 
-API_KEY = st.secrets["API_KEY"]
-SECRET_KEY = st.secrets["SECRET_KEY"]
-TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"]
-CHAT_ID = st.secrets["CHAT_ID"]
+API_KEY = st.secrets["API_KEY"].strip()
+SECRET_KEY = st.secrets["SECRET_KEY"].strip()
+TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"].strip()
+CHAT_ID = str(st.secrets["CHAT_ID"]).strip()
 
 TICKERS = ["TSLA", "NVDA", "AAPL", "AMD", "NFLX", "GOOG", "META", "MSFT", "AMZN", "SPY", "QQQ"]
 
@@ -53,13 +53,16 @@ def buscar_contrato(opt_client, sym, direccion):
 def escanear():
     stock_client = StockHistoricalDataClient(API_KEY, SECRET_KEY)
     opt_client = OptionHistoricalDataClient(API_KEY, SECRET_KEY)
-    inicio = datetime.utcnow() - timedelta(days=10)
+    inicio = datetime.now(timezone.utc) - timedelta(days=10)
     encontrados = 0
 
     for sym in TICKERS:
         try:
-            df15 = stock_client.get_stock_bars(StockBarsRequest(symbol_or_symbols=sym, timeframe=TimeFrame(15, TimeFrameUnit.Minute), start=inicio)).df.reset_index()
-            df1h = stock_client.get_stock_bars(StockBarsRequest(symbol_or_symbols=sym, timeframe=TimeFrame(1, TimeFrameUnit.Hour), start=inicio)).df.reset_index()
+            req15 = StockBarsRequest(symbol_or_symbols=sym, timeframe=TimeFrame(15, TimeFrameUnit.Minute), start=inicio, feed=DataFeed.IEX)
+            req1h = StockBarsRequest(symbol_or_symbols=sym, timeframe=TimeFrame(1, TimeFrameUnit.Hour), start=inicio, feed=DataFeed.IEX)
+            
+            df15 = stock_client.get_stock_bars(req15).df.reset_index()
+            df1h = stock_client.get_stock_bars(req1h).df.reset_index()
             if len(df15) < 25 or len(df1h) < 25:
                 continue
 
@@ -84,10 +87,10 @@ def escanear():
             gatillo = None
             direccion = None
             if cerca_sma and env_alcista and u1h['close'] > u1h['SMA20']:
-                gatillo = "OPCIÓN B (CALL)"
+                gatillo = "OPCION B (CALL)"
                 direccion = "call"
             elif cerca_sma and env_bajista and u1h['close'] < u1h['SMA20']:
-                gatillo = "OPCIÓN B (PUT)"
+                gatillo = "OPCION B (PUT)"
                 direccion = "put"
 
             if gatillo:
