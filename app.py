@@ -22,7 +22,7 @@ CHAT_ID = str(st.secrets["CHAT_ID"]).strip()
 TICKERS = ["TSLA", "NVDA", "AAPL", "AMD", "NFLX", "GOOG", "META", "MSFT", "AMZN", "SPY", "QQQ"]
 
 def enviar_telegram(texto):
-    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+    url = f"https://"api.telegram.org/bot"+TELEGRAM_TOKEN+"/sendMessage"
     requests.post(url, data={"chat_id": CHAT_ID, "text": texto, "parse_mode": "Markdown"})
 
 def calcular_indicadores(df):
