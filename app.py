@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import requests
@@ -12,32 +13,15 @@ st.markdown("<style>.stButton>button { width: 100%; height: 3.2em; font-size: 18
 st.title("📱 Analista Cardona & JS")
 st.caption("Sistema Unificado | Presupuesto: $30–$150 USD")
 
-# --- REEMPLAZA AQUÍ CON TUS 4 DATOS (MANTÉN LAS COMILLAS) ---
-API_KEY = ""import streamlit as st
-import pandas as pd
-import requests
-from datetime import datetime, timedelta
-from alpaca.data.historical import StockHistoricalDataClient, OptionHistoricalDataClient
-from alpaca.data.requests import StockBarsRequest, OptionChainRequest
-from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
-
-st.set_page_config(page_title="Cardona & JS Móvil", page_icon="📈", layout="centered")
-st.markdown("<style>.stButton>button { width: 100%; height: 3.2em; font-size: 18px; font-weight: bold; border-radius: 10px; }</style>", unsafe_allow_html=True)
-
-st.title("📱 Analista Cardona & JS")
-st.caption("Sistema Unificado | Presupuesto: $30–$150 USD")
-
-# --- REEMPLAZA AQUÍ CON TUS 4 DATOS (MANTÉN LAS COMILLAS) ---
-API_KEY = "PKSXF6IY2RWDB2XIZWHOMVQECZ"
-SECRET_KEY = "8cdKVv1niS29tG5nKLATXterh9v1ELUjh3nRWGf8Guo"
-TELEGRAM_TOKEN = "8786906101:AAGNBvtt6o8t54oStksQa_beCKkx64z9UwY"
-CHAT_ID = "2018719316"
-# -------------------------------------------------------------
+API_KEY = st.secrets["API_KEY"]
+SECRET_KEY = st.secrets["SECRET_KEY"]
+TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"]
+CHAT_ID = st.secrets["CHAT_ID"]
 
 TICKERS = ["TSLA", "NVDA", "AAPL", "AMD", "NFLX", "GOOG", "META", "MSFT", "AMZN", "SPY", "QQQ"]
 
 def enviar_telegram(texto):
-  url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage" 
+    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
     requests.post(url, data={"chat_id": CHAT_ID, "text": texto, "parse_mode": "Markdown"})
 
 def calcular_indicadores(df):
