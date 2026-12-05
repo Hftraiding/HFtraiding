@@ -1,18 +1,20 @@
+
 import streamlit as st
 import pandas as pd
 import numpy as np
 import requests
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from alpaca.data.historical import StockHistoricalDataClient, OptionHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest, OptionChainRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 from alpaca.data.enums import DataFeed
 
-st.set_page_config(page_title="Cardona & JS Full v2.0", page_icon="📈", layout="centered")
+st.set_page_config(page_title="Cardona & JS v2.1", page_icon="📈", layout="centered")
 st.markdown("<style>.stButton>button { width: 100%; height: 3.2em; font-size: 18px; font-weight: bold; border-radius: 10px; }</style>", unsafe_allow_html=True)
 
-st.title("📱 Analista Cardona & JS v2.0")
-st.caption("AC 1-4 + JS 1-5 | Opción A y B | Contratos 0DTE y Semanales ($30-$150)")
+st.title("📱 Analista Cardona & JS v2.1")
+st.caption("AC 1-4 + JS 1-5 - Apertura 15m Bollinger - 0DTE y Semanales (30-150 USD)")
 
 API_KEY = st.secrets["API_KEY"].strip()
 SECRET_KEY = st.secrets["SECRET_KEY"].strip()
@@ -46,13 +48,11 @@ def detectar_barras(df15, df1h, df1d):
     u1d, p1d = df1d.iloc[-1], df1d.iloc[-2]
     barras = []
 
-    # AC 1 (Azul Rey): Pisos/Techos fuertes y rebotes en PM20/40
     toca_piso_techo = (abs(u15['low'] - u15['Min20']) / u15['close'] < 0.003) or (abs(u15['high'] - u15['Max20']) / u15['close'] < 0.003)
     toca_pm_corta = (abs(u15['low'] - u15['SMA20']) / u15['close'] < 0.003) or (abs(u15['high'] - u15['SMA40']) / u15['close'] < 0.003)
     if toca_piso_techo or toca_pm_corta:
         barras.append("AC 1 Azul Rey (Piso/Techo o PM20/40)")
 
-    # AC 2 (Cian): Ruptura de canal lateral o falso rompimiento
     ruptura_canal = (u15['close'] > u15['Max20']) or (u15['close'] < u15['Min20'])
     falso_romp = (u15['high'] > u15['Max20'] and u15['close'] < u15['Max20']) or (u15['low'] < u15['Min20'] and u15['close'] > u15['Min20'])
     if falso_romp:
@@ -60,7 +60,6 @@ def detectar_barras(df15, df1h, df1d):
     elif ruptura_canal:
         barras.append("AC 2 Cian (Ruptura Canal)")
 
-    # AC 3 (Amarillo): Gap alcista fuerte o toque institucional PM100/200
     gap_alcista = (u1d['open'] - p1d['close']) / p1d['close'] > 0.012
     toca_inst = False
     for sma in ['SMA100', 'SMA200']:
@@ -69,35 +68,29 @@ def detectar_barras(df15, df1h, df1d):
     if gap_alcista or toca_inst:
         barras.append("AC 3 Amarillo (Gap / PM100-200)")
 
-    # AC 4 (Rojo): Estructura bajista 4 Pasos PUT o vela Hanger
     cuerpo = abs(u15['close'] - u15['open'])
     mecha_inf = min(u15['open'], u15['close']) - u15['low']
     es_hanger = (mecha_inf > 2 * cuerpo) and (u15['high'] - max(u15['open'], u15['close']) < cuerpo * 0.5) and (u15['close'] > u15['SMA20'])
     if (u1h['close'] < u1h['SMA20'] and u1h['close'] < u1h['SMA40']) or es_hanger:
         barras.append("AC 4 Rojo (Estructura Bajista / Hanger)")
 
-    # JS 1 (Verde Brillante): Rebote alcista en punto medio SMA 20
     if u15['low'] <= u15['SMA20'] and u15['close'] > u15['SMA20'] and u15['close'] > u15['open']:
         barras.append("JS 1 Verde (Rebote SMA20)")
 
-    # JS 2 (Amarillo): Apertura o ruptura fuera de Bollinger (20,2)
     if u15['close'] > u15['BB_Upper'] or u15['close'] < u15['BB_Lower'] or u15['open'] > u15['BB_Upper'] or u15['open'] < u15['BB_Lower']:
         barras.append("JS 2 Amarillo (Fuera de Bollinger)")
 
-    # JS 3 (Rosa): Efecto Iman o Lateral con medias enredadas
     dist_sma20 = abs(u15['close'] - u15['SMA20']) / u15['SMA20']
     if dist_sma20 > 0.015:
         barras.append("JS 3 Rosa (Efecto Iman)")
     elif pd.notna(u1h['SMA100']) and (max(u1h['SMA20'], u1h['SMA40'], u1h['SMA100']) - min(u1h['SMA20'], u1h['SMA40'], u1h['SMA100'])) / u1h['close'] < 0.006:
         barras.append("JS 3 Rosa (Lateral Medias Enredadas)")
 
-    # JS 4 (Fucsia): Cambio de tendencia / Cruce SMA 20 en 1h o 15m
     cruce_15 = (p15['close'] < p15['SMA20'] and u15['close'] > u15['SMA20']) or (p15['close'] > p15['SMA20'] and u15['close'] < u15['SMA20'])
     cruce_1h = (p1h['close'] < p1h['SMA20'] and u1h['close'] > u1h['SMA20']) or (p1h['close'] > p1h['SMA20'] and u1h['close'] < u1h['SMA20'])
     if cruce_15 or cruce_1h:
         barras.append("JS 4 Fucsia (Cruce SMA20)")
 
-    # JS 5 (Blanco): Expansion Bollinger > 20% con volumen fuerte en 15m
     if u15['BB_Exp'] > 20 and u15['volume'] > u15['Vol_Avg']:
         barras.append("JS 5 Blanco (BB Exp > 20% + Vol)")
 
@@ -105,8 +98,8 @@ def detectar_barras(df15, df1h, df1d):
 
 def buscar_contratos(opt_client, sym, direccion):
     hoy_str = datetime.now(timezone.utc).strftime("%y%m%d")
-    contrato_0dte = "Sin 0DTE hoy en $30-$150"
-    contrato_semanal = "Buscar en IBKR ($0.30-$1.50)"
+    contrato_0dte = "Sin 0DTE hoy en 30-150 USD"
+    contrato_semanal = "Buscar en IBKR (0.30-1.50)"
     encontro_0dte = False
     encontro_sem = False
 
@@ -119,9 +112,8 @@ def buscar_contratos(opt_client, sym, direccion):
                 ask = snap.latest_quote.ask_price
                 spread = round(ask - bid, 2)
                 if 0.30 <= ask <= 1.50 and 0 < spread <= 0.08:
-                    # Extraer fecha YYMMDD del simbolo OCC (ej. NVDA261204P...)
                     fecha_contrato = contrato_sym[len(sym):len(sym)+6]
-                    texto = f"{contrato_sym} | Ask: ${ask} (Spread: ${spread})"
+                    texto = f"{contrato_sym} - Ask: {ask} USD (Spread: {spread})"
                     if fecha_contrato == hoy_str and not encontro_0dte:
                         contrato_0dte = texto
                         encontro_0dte = True
@@ -133,7 +125,6 @@ def buscar_contratos(opt_client, sym, direccion):
     except Exception:
         pass
     return contrato_0dte, contrato_semanal
-
 def escanear():
     stock_client = StockHistoricalDataClient(API_KEY, SECRET_KEY)
     opt_client = OptionHistoricalDataClient(API_KEY, SECRET_KEY)
@@ -159,14 +150,18 @@ def escanear():
             u1h = df1h.iloc[-1]
             barras = detectar_barras(df15, df1h, df1d)
 
-            # Validacion Gatillo Opcion A (Vela solida 1h confirmando estructura)
+            hora_ny = pd.to_datetime(u15['timestamp']).tz_convert(ZoneInfo("America/New_York"))
+            es_apertura_15m = (hora_ny.hour == 9 and hora_ny.minute in (30, 45))
+            alta_volatilidad = (u15['BB_Exp'] > 15) or (u15['volume'] > u15['Vol_Avg'] * 1.3)
+            sale_bb_arriba = (u15['close'] > u15['BB_Upper']) or (u15['high'] > u15['BB_Upper'] and u15['close'] > u15['open'])
+            sale_bb_abajo = (u15['close'] < u15['BB_Lower']) or (u15['low'] < u15['BB_Lower'] and u15['close'] < u15['open'])
+
             rango_1h = u1h['high'] - u1h['low']
             cuerpo_1h = abs(u1h['close'] - u1h['open'])
             solida_1h = (rango_1h > 0) and (cuerpo_1h / rango_1h >= 0.65)
             opcion_a_call = solida_1h and (u1h['close'] > u1h['open']) and (u1h['close'] > u1h['SMA20']) and (u1h['open'] <= u1h['SMA20'] * 1.003)
             opcion_a_put = solida_1h and (u1h['close'] < u1h['open']) and (u1h['close'] < u1h['SMA20']) and (u1h['open'] >= u1h['SMA20'] * 0.997)
 
-            # Validacion Gatillo Opcion B (Pullback a SMA20 + Vela Envolvente en 15m)
             cerca_sma = abs(p15['close'] - p15['SMA20']) / p15['SMA20'] < 0.004
             env_alcista = (u15['close'] > u15['open']) and (u15['close'] > p15['open']) and (u15['open'] <= p15['close'])
             env_bajista = (u15['close'] < u15['open']) and (u15['close'] < p15['open']) and (u15['open'] >= p15['close'])
@@ -175,7 +170,11 @@ def escanear():
 
             gatillo = None
             direccion = None
-            if opcion_b_call:
+            if es_apertura_15m and alta_volatilidad and sale_bb_arriba:
+                gatillo, direccion = "APERTURA 15M BOLLINGER (CALL)", "call"
+            elif es_apertura_15m and alta_volatilidad and sale_bb_abajo:
+                gatillo, direccion = "APERTURA 15M BOLLINGER (PUT)", "put"
+            elif opcion_b_call:
                 gatillo, direccion = "OPCION B (CALL)", "call"
             elif opcion_b_put:
                 gatillo, direccion = "OPCION B (PUT)", "put"
@@ -187,3 +186,33 @@ def escanear():
             if gatillo:
                 encontrados += 1
                 c_0dte, c_sem = buscar_contratos(opt_client, sym, direccion)
+                sl = round(u15['SMA20'] * (0.995 if direccion == "call" else 1.005), 2)
+                tp1 = round(u15['close'] * (1.012 if direccion == "call" else 0.988), 2)
+                tp2 = round(u15['close'] * (1.022 if direccion == "call" else 0.978), 2)
+                barras_txt = ", ".join(barras) if barras else "Estructura Limpia"
+
+                with st.container(border=True):
+                    st.subheader(f"🚨 {sym} - {gatillo}")
+                    st.write(f"**Precio:** {round(u15['close'], 2)} USD - **BB Exp:** {round(u15['BB_Exp'], 1)}%")
+                    st.write(f"**Barras Activas:** {barras_txt}")
+                    st.write(f"**SL:** {sl} - **TP1:** {tp1} - **TP2:** {tp2} USD")
+                    st.info(f"⚡ **0DTE (Hoy):** {c_0dte}")
+                    st.success(f"📅 **Semanal:** {c_sem}")
+
+                msg = (
+                    f"🚨 *{gatillo} - {sym}*\n"
+                    f"• Precio: *{round(u15['close'], 2)} USD*\n"
+                    f"• Barras: *{barras_txt}*\n"
+                    f"• SL: *{sl}* - TP1: *{tp1}* - TP2: *{tp2} USD*\n"
+                    f"⚡ *0DTE Hoy:* `{c_0dte}`\n"
+                    f"📅 *Semanal:* `{c_sem}`"
+                )
+                enviar_telegram(msg)
+        except Exception as e:
+            st.warning(f"Error leyendo {sym}: {e}")
+
+    if encontrados == 0:
+        st.info("⏳ Sin gatillos limpios por Opción A, B o Apertura Bollinger ahora. Mantenerse 100% líquido.")
+
+if st.button("🔍 ESCANEAR MIS GANADORAS"):
+    escanear()
