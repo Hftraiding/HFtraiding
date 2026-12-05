@@ -1,31 +1,41 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
 import requests
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from streamlit_autorefresh import st_autorefresh
 from alpaca.data.historical import StockHistoricalDataClient, OptionHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest, OptionChainRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 from alpaca.data.enums import DataFeed
 
-st.set_page_config(page_title="Cardona & JS v2.1", page_icon="📈", layout="centered")
+st.set_page_config(page_title="HFtraider Auto Scanner", page_icon="🤖", layout="centered")
 st.markdown("<style>.stButton>button { width: 100%; height: 3.2em; font-size: 18px; font-weight: bold; border-radius: 10px; }</style>", unsafe_allow_html=True)
 
-st.title("📱 Analista Cardona & JS v2.1")
-st.caption("AC 1-4 + JS 1-5 - Apertura 15m Bollinger - 0DTE y Semanales (30-150 USD)")
+st.title("🤖 Analista HFtraider")
+st.caption("Alertas Automáticas 9:30 AM - 4:00 PM NY - Presupuesto 30-150 USD")
 
 API_KEY = st.secrets["API_KEY"].strip()
 SECRET_KEY = st.secrets["SECRET_KEY"].strip()
 TELEGRAM_TOKEN = st.secrets["TELEGRAM_TOKEN"].strip()
 CHAT_ID = str(st.secrets["CHAT_ID"]).strip()
 
-TICKERS = ["TSLA", "NVDA", "AAPL", "AMD", "NFLX", "GOOG", "META", "MSFT", "AMZN", "SPY", "QQQ"]
+TICKERS = ["TSLA", "NVDA", "AAPL", "AMD", "NFLX", "GOOG", "META", "MSFT", "AMZN", "MRNA", "DIS", "SPY", "QQQ"]
+
+if "alertas_enviadas" not in st.session_state:
+    st.session_state.alertas_enviadas = set()
 
 def enviar_telegram(texto):
     url = ''.join(['https://', 'api.telegram.org', '/bot', TELEGRAM_TOKEN, '/sendMessage'])
     requests.post(url, data={"chat_id": CHAT_ID, "text": texto, "parse_mode": "Markdown"})
+
+def mercado_ny_abierto():
+    ahora_ny = datetime.now(ZoneInfo("America/New_York"))
+    es_dia_habil = ahora_ny.weekday() < 5
+    minutos_dia = ahora_ny.hour * 60 + ahora_ny.minute
+    en_horario = (9 * 60 + 30) <= minutos_dia <= (16 * 60)
+    return (es_dia_habil and en_horario), ahora_ny
 
 def calcular_indicadores(df):
     df['SMA20'] = df['close'].rolling(20).mean()
@@ -97,7 +107,7 @@ def detectar_barras(df15, df1h, df1d):
     return barras
 
 def buscar_contratos(opt_client, sym, direccion):
-    hoy_str = datetime.now(timezone.utc).strftime("%y%m%d")
+    hoy_str = datetime.now(ZoneInfo("America/New_York")).strftime("%y%m%d")
     contrato_0dte = "Sin 0DTE hoy en 30-150 USD"
     contrato_semanal = "Buscar en IBKR (0.30-1.50)"
     encontro_0dte = False
@@ -125,7 +135,7 @@ def buscar_contratos(opt_client, sym, direccion):
     except Exception:
         pass
     return contrato_0dte, contrato_semanal
-def escanear():
+def escanear(es_automatico=False):
     stock_client = StockHistoricalDataClient(API_KEY, SECRET_KEY)
     opt_client = OptionHistoricalDataClient(API_KEY, SECRET_KEY)
     inicio_15 = datetime.now(timezone.utc) - timedelta(days=10)
@@ -199,20 +209,37 @@ def escanear():
                     st.info(f"⚡ **0DTE (Hoy):** {c_0dte}")
                     st.success(f"📅 **Semanal:** {c_sem}")
 
-                msg = (
-                    f"🚨 *{gatillo} - {sym}*\n"
-                    f"• Precio: *{round(u15['close'], 2)} USD*\n"
-                    f"• Barras: *{barras_txt}*\n"
-                    f"• SL: *{sl}* - TP1: *{tp1}* - TP2: *{tp2} USD*\n"
-                    f"⚡ *0DTE Hoy:* `{c_0dte}`\n"
-                    f"📅 *Semanal:* `{c_sem}`"
-                )
-                enviar_telegram(msg)
+                clave_alerta = f"{sym}_{gatillo}_{u15['timestamp']}"
+                if (not es_automatico) or (clave_alerta not in st.session_state.alertas_enviadas):
+                    st.session_state.alertas_enviadas.add(clave_alerta)
+                    msg = (
+                        f"🤖 *HFtraider | {gatillo} - {sym}*\n"
+                        f"• Precio: *{round(u15['close'], 2)} USD*\n"
+                        f"• Barras: *{barras_txt}*\n"
+                        f"• SL: *{sl}* - TP1: *{tp1}* - TP2: *{tp2} USD*\n"
+                        f"⚡ *0DTE Hoy:* `{c_0dte}`\n"
+                        f"📅 *Semanal:* `{c_sem}`"
+                    )
+                    enviar_telegram(msg)
         except Exception as e:
             st.warning(f"Error leyendo {sym}: {e}")
 
     if encontrados == 0:
         st.info("⏳ Sin gatillos limpios por Opción A, B o Apertura Bollinger ahora. Mantenerse 100% líquido.")
 
-if st.button("🔍 ESCANEAR MIS GANADORAS"):
-    escanear()
+abierto, ahora_ny = mercado_ny_abierto()
+hora_str = ahora_ny.strftime("%I:%M %p NY")
+
+modo_auto = st.toggle("🤖 Modo Automático (9:30 AM - 4:00 PM NY cada 15 min)", value=True)
+
+if modo_auto:
+    st_autorefresh(interval=900000, key="auto_escaner_ny")
+    if abierto:
+        st.success(f"🟢 Mercado NY ABIERTO ({hora_str}) - Escaneo automático activo.")
+        escanear(es_automatico=True)
+    else:
+        st.warning(f"🔴 Mercado NY CERRADO ({hora_str}) - En espera de apertura 9:30 AM NY.")
+
+if st.button("🔍 ESCANEAR MIS GANADORAS AHORA"):
+    escanear(es_automatico=False)
+
